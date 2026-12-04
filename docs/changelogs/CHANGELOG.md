@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0 - Unreleased
+
+- Skills, added: `push-some-more`. It asks one question of the most recent deliverable, "Is this the best you can do? Why? Why not? What have you researched?", has the agent answer it with the sources it actually consulted, and then close the gaps it names inside the original request. `disable-model-invocation: true`: only the user starts it (`/ai-native-sdlc:push-some-more` in Claude Code).
+
 ## 0.12.0 - 2026-11-27
 
 - Verification: `scripts/test_edit_guard.py` (35 tests), `scripts/test_skills.py` (12), and `scripts/test_behavior_check.py` (8) pass. The full behavior suite ran on commit `b8ee9fe` on Claude Code; 17 of 21 cases passed all 3 runs with the plugin. The new case `agents-md` failed on its fixture and was fixed; its rerun passed. `dependency` and `model-override` are not stable, as on earlier releases. The manual probe on native Windows ran as described below.

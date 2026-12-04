@@ -2,7 +2,7 @@
 
 Build less. Prove it. Ship safely.
 
-A lightweight software delivery plugin for **Claude Code and OpenAI Codex**, with one shared set of nine skills. It connects intent, planning, implementation, review, verification, release, and operations while sizing the process to the risk of the change.
+A lightweight software delivery plugin for **Claude Code and OpenAI Codex**, with one shared set of ten skills. It connects intent, planning, implementation, review, verification, release, and operations while sizing the process to the risk of the change.
 
 The plugin adapts workflow ideas from Anthropic's AI-native SDLC playbook, Superpowers, GSD, BMAD, G-STACK, Ponytail, and Caveman. It uses original instructions; those frameworks are not dependencies or bundled runtimes.
 
@@ -69,6 +69,7 @@ Start with the router, `ai-native-sdlc`, when you want it to choose the next ste
 | `ai-native-verify` | Gather fresh evidence for completion claims |
 | `ai-native-ship` | Perform authorized Git delivery or a release, with its verification |
 | `ai-native-operate` | Turn operational signals and incidents into follow-up work |
+| `push-some-more` | Ask "Is this the best you can do? Why? Why not? What have you researched?" of the last deliverable, then close the gaps (invoke it yourself; Claude does not start it) |
 
 In Claude Code, prefix a skill with `/ai-native-sdlc:`, for example `/ai-native-sdlc:ai-native-review`. In Codex, select or name the skill.
 
