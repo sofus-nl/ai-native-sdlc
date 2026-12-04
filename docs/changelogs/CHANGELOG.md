@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.13.0 - Unreleased
+## 0.13.0 - 2026-12-04
 
+- Verification: `python scripts/check_version.py` and `--self-test` pass; `scripts/test_edit_guard.py` (35 tests), `scripts/test_skills.py` (12), and `scripts/test_behavior_check.py` (8) pass on native Windows; CI passed on PR #24. The behavior suite did not run: none of its 21 cases uses `push-some-more`, which only the user can start, and the release changes no router, leaf skill, or hook. The owner chose to release without it. The skill was not tried in a live session, and Codex was not run; Codex may ignore `disable-model-invocation`.
 - Skills, added: `push-some-more`. It asks one question of the most recent deliverable, "Is this the best you can do? Why? Why not? What have you researched?", has the agent answer it with the sources it actually consulted, and then close the gaps it names inside the original request. `disable-model-invocation: true`: only the user starts it (`/ai-native-sdlc:push-some-more` in Claude Code).
 
 ## 0.12.0 - 2026-11-27
