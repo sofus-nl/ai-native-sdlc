@@ -30,6 +30,17 @@ Verify host support before distributing suffixed versions; a local cachebuster i
 3. Run `python scripts/check_version.py`, `python scripts/check_version.py --self-test`, `python scripts/test_behavior_check.py`, package validation, and the [behavior checks](behavior-checks.md). The version checker covers syntax and consistency only, not whether the selected bump matches behavior or whether a release is qualified. For the behavior checks:
    - Claude Code: run the `claude plugin eval` command in [behavior-checks.md](behavior-checks.md) from Linux, macOS, or WSL2, with `--max-cost-usd 25`. Record each case's score, the with/without delta, and the cost.
    - Still by hand: the `feature` and `payment-build` cases on Claude Code, because they need scripted approval replies, and all cases on Codex.
+   - Run only what the release changes. Record in the changelog what ran and what did not:
+
+     | The release changes | Run |
+     |---|---|
+     | Documentation only | No behavior checks |
+     | `hooks/` only | The unit tests, and one manual session that meets the changed rule |
+     | One leaf skill or one reference file | The cases that use it, with `--case` or `--tag`, plus the by-hand cases that use it |
+     | The router (`skills/ai-native-sdlc/SKILL.md`), an invariant, or a lane gate | The full suite and the by-hand cases |
+     | The pinned model, or the first release on a new host version line | The full suite with the arm without the plugin |
+
+   - The arm without the plugin (`--ablation with-without`) measures the model, not the release. Run it when the pinned model or the host changes, and for a new or changed case; otherwise pass `--ablation none`.
 4. When release publication is authorized, commit the exact validated package and create an immutable `v<version>` tag. Check existing remote tags/releases first; never move or reuse a published tag or overwrite an existing version's package. Any subsequent package-content change needs a new version. Do not rewrite historical releases to conceal an earlier versioning mistake.
 5. Treat `main` as a mutable development channel, not an immutable release. Use the release tag or its exact commit for reproducibility where the host supports selecting a ref. Report installation and runtime verification separately from publishing.
 

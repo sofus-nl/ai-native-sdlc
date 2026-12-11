@@ -437,144 +437,122 @@ class EditGuardTest(unittest.TestCase):
             self.assertIn('.sdlc/changes/gone/state.md', reason)
             self.assertIn('not found', reason)
 
+    def claimRunner(self, aFolder):
+        folder, project, counter = aFolder, Path(aFolder), iter(range(10 ** 6))
+
+        def run(aSteps, aState='status: reviewing\nlane: standard\napprovals:\n  - gate: plan\n', aClaim=None, aRouter=True):
+            """Play steps in a new session of a new change and return the decision on the claim.
+            R, V: the review and verify skills. W: a code change. C: a claim that must pass and is then written.
+            f: a claim that passes the hook but is never written. e: evidence added to the state file.
+            B: the change is reopened. G: a commit.
+            r, v: the same skills inside a sub-agent. t: verify typed as a command. b: a verify skill of
+            another origin. O: a claim on another change that went through."""
+            slug = f'c{next(counter)}'
+            state = change(folder, slug, aState)
+            session = {'session_id': slug, 'cwd': folder, 'transcript_path': transcript(folder, aState=state)}
+            claim = aClaim(state) if aClaim else {'tool_name': 'Write', 'tool_input': {
+                'file_path': str(state), 'content': 'status: verified\nlane: standard\n'}}
+            if aRouter:
+                edit_guard.main_event({**session, 'hook_event_name': 'PostToolUse', 'tool_name': 'Skill',
+                                       'tool_input': {'skill': 'ai-native-sdlc:ai-native-sdlc'}, 'tool_response': {'success': True}})
+            for step in aSteps:
+                if step in 'RVrv':
+                    name = 'ai-native-sdlc:ai-native-' + ('review' if step in 'Rr' else 'verify')
+                    edit_guard.main_event({**session, 'hook_event_name': 'PostToolUse', 'tool_name': 'Skill',
+                                           'tool_input': {'skill': name}, 'tool_response': {'success': True},
+                                           **({'agent_id': 'sub1'} if step in 'rv' else {})})
+                elif step == 't':
+                    edit_guard.main_event({**session, 'hook_event_name': 'UserPromptExpansion',
+                                           'command_name': 'ai-native-sdlc:ai-native-verify'})
+                elif step == 'b':
+                    edit_guard.main_event({**session, 'hook_event_name': 'PostToolUse', 'tool_name': 'Skill',
+                                           'tool_input': {'skill': 'ai-native-verify'}, 'tool_response': {'success': True}})
+                elif step == 'G':
+                    for args in (('add', '-A'), ('commit', '-q', '-m', 'step')):
+                        subprocess.run(['git', *args], cwd=folder, check=True, capture_output=True)
+                elif step == 'f':
+                    self.assertIsNone(decide({**session, **claim}), aSteps)
+                elif step == 'x':
+                    self.assertIsNone(decide({**session, **claim}), aSteps)
+                    edit_guard.pending(session).write_text('{', encoding='utf-8')
+                    self.assertIsNone(decide({**session, 'tool_name': 'Bash', 'tool_input': {'command': 'ls'}}))
+                    self.assertFalse(edit_guard.pending(session).exists())
+                elif step == 'O':
+                    edit_guard.record(session, claim=['another-change'], tree={})
+                elif step == 'W':
+                    (project / 'a.py').write_text(f'x = {next(counter)}\n', encoding='utf-8')
+                elif step == 'C':
+                    self.assertIsNone(decide({**session, **claim}), aSteps)
+                    state.write_text('status: verified\nlane: standard\n', encoding='utf-8')
+                elif step == 'B':
+                    reopened = aState.replace('reviewing', 'building')
+                    self.assertIsNone(decide({**session, 'tool_name': 'Write', 'tool_input': {'file_path': str(state), 'content': reopened}}))
+                    state.write_text(reopened, encoding='utf-8')
+                elif step == 'e':
+                    state.write_text(aState + 'Evidence: python check.py exited 0\n', encoding='utf-8')
+            return decide({**session, **claim}) or ''
+        return run
+
+    def claimSequences(self, run, aGit):
+        # No verify: denied, and the reason names review first when code changed since the last review.
+        self.assertIn('ai-native-verify skill first', run(''))
+        self.assertIn('ai-native-verify skill first', run('R'))
+        self.assertIn('ai-native-verify skill first', run('WR'))
+        self.assertIn('ai-native-review', run('W'))
+        self.assertIn('ai-native-review', run('RW'))
+        self.assertIn('not the built-in verify', run(''))
+        self.assertIn('not the built-in verify', run('RWVR'))
+        self.assertIn('the built-in review and verify do not count', run('W'))
+        self.assertIn('ai-native-sdlc:ai-native-verify', run(''))
+        # Verify on the code the review saw passes; a change between them needs a new review.
+        for allowed in ('V', 'RV', 'WRV', 'RWRV', 'WRVW', 'RVW'):
+            self.assertEqual(run(allowed), '', allowed)
+        for denied in ('WV', 'RWV', 'WRWV'):
+            self.assertIn('ai-native-review', run(denied), denied)
+        # Once the review saw the current code, only verify is missing.
+        self.assertIn('ai-native-verify skill again', run('RWVR'))
+        self.assertNotIn('ai-native-review', run('RWVR'))
+        self.assertEqual(run('RWVRV'), '')
+        self.assertIn('ai-native-review', run('WVRW'))
+        # A recorded claim uses up the verify before it: a reopened change needs review and verify again.
+        self.assertIn('ai-native-review', run('WRVCBW'))
+        self.assertIn('ai-native-review', run('WRVCBWV'))
+        self.assertIn('ai-native-verify skill first', run('WRVCBWR'))
+        self.assertEqual(run('WRVCBWRV'), '')
+        # A claim that never landed (a refused or failed write) used nothing up, and neither did a claim on
+        # another change.
+        self.assertEqual(run('RVf'), '')
+        self.assertEqual(run('RVfe'), '')
+        self.assertEqual(run('RVO'), '')
+        # The denial names the files that changed, so output that is not code can be ignored or removed.
+        self.assertIn('a.py', run('RWV'))
+        # A session whose record starts at verify has no reviewed code to compare with.
+        self.assertIn('ai-native-review', run('V', aRouter=False))
+        self.assertIn('ai-native-review', run('', aRouter=False))
+        self.assertEqual(run('RV', aRouter=False), '')
+        if aGit:
+            # A commit changes nothing about which code the review saw.
+            self.assertEqual(run('WRGV'), '')
+            self.assertEqual(run('WGRV'), '')
+            self.assertIn('ai-native-review', run('WRWGV'))
+            self.assertIn('ai-native-review', run('GRWGV'))
+        # Skills that ran inside a sub-agent do not count, nor does a skill of that name from elsewhere; a
+        # typed command does.
+        self.assertIn('ai-native-verify skill first', run('Rb'))
+        self.assertIn('ai-native-verify skill first', run('rv'))
+        self.assertEqual(run('Rt'), '')
+
     def test_verified_claim(self):
         # Standard and Controlled work records status: verified only after this session invoked the verify skill on
         # the code that its last review saw. The hook logs skill calls with a fingerprint of the project files.
+        # The rules run here without Git; test_verified_claim_git repeats the sequences in a repository.
         with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as data, \
                 mock.patch.dict(os.environ, {'CLAUDE_PLUGIN_DATA': data}):
-            project, counter = Path(folder), iter(range(10 ** 6))
-
-            def run(aSteps, aState='status: reviewing\nlane: standard\napprovals:\n  - gate: plan\n', aClaim=None, aRouter=True):
-                """Play steps in a new session of a new change and return the decision on the claim.
-                R, V: the review and verify skills. W: a code change. C: a claim that must pass and is then written.
-                f: a claim that passes the hook but is never written. e: evidence added to the state file.
-                B: the change is reopened. G: a commit.
-                r, v: the same skills inside a sub-agent. t: verify typed as a command. b: a verify skill of
-                another origin. O: a claim on another change that went through."""
-                slug = f'c{next(counter)}'
-                state = change(folder, slug, aState)
-                session = {'session_id': slug, 'cwd': folder, 'transcript_path': transcript(folder, aState=state)}
-                claim = aClaim(state) if aClaim else {'tool_name': 'Write', 'tool_input': {
-                    'file_path': str(state), 'content': 'status: verified\nlane: standard\n'}}
-                if aRouter:
-                    edit_guard.main_event({**session, 'hook_event_name': 'PostToolUse', 'tool_name': 'Skill',
-                                           'tool_input': {'skill': 'ai-native-sdlc:ai-native-sdlc'}, 'tool_response': {'success': True}})
-                for step in aSteps:
-                    if step in 'RVrv':
-                        name = 'ai-native-sdlc:ai-native-' + ('review' if step in 'Rr' else 'verify')
-                        edit_guard.main_event({**session, 'hook_event_name': 'PostToolUse', 'tool_name': 'Skill',
-                                               'tool_input': {'skill': name}, 'tool_response': {'success': True},
-                                               **({'agent_id': 'sub1'} if step in 'rv' else {})})
-                    elif step == 't':
-                        edit_guard.main_event({**session, 'hook_event_name': 'UserPromptExpansion',
-                                               'command_name': 'ai-native-sdlc:ai-native-verify'})
-                    elif step == 'b':
-                        edit_guard.main_event({**session, 'hook_event_name': 'PostToolUse', 'tool_name': 'Skill',
-                                               'tool_input': {'skill': 'ai-native-verify'}, 'tool_response': {'success': True}})
-                    elif step == 'G':
-                        for args in (('add', '-A'), ('commit', '-q', '-m', 'step')):
-                            subprocess.run(['git', *args], cwd=folder, check=True, capture_output=True)
-                    elif step == 'f':
-                        self.assertIsNone(decide({**session, **claim}), aSteps)
-                    elif step == 'x':
-                        self.assertIsNone(decide({**session, **claim}), aSteps)
-                        edit_guard.pending(session).write_text('{', encoding='utf-8')
-                        self.assertIsNone(decide({**session, 'tool_name': 'Bash', 'tool_input': {'command': 'ls'}}))
-                        self.assertFalse(edit_guard.pending(session).exists())
-                    elif step == 'O':
-                        edit_guard.record(session, claim=['another-change'], tree={})
-                    elif step == 'W':
-                        (project / 'a.py').write_text(f'x = {next(counter)}\n', encoding='utf-8')
-                    elif step == 'C':
-                        self.assertIsNone(decide({**session, **claim}), aSteps)
-                        state.write_text('status: verified\nlane: standard\n', encoding='utf-8')
-                    elif step == 'B':
-                        reopened = aState.replace('reviewing', 'building')
-                        self.assertIsNone(decide({**session, 'tool_name': 'Write', 'tool_input': {'file_path': str(state), 'content': reopened}}))
-                        state.write_text(reopened, encoding='utf-8')
-                    elif step == 'e':
-                        state.write_text(aState + 'Evidence: python check.py exited 0\n', encoding='utf-8')
-                return decide({**session, **claim}) or ''
-
-            for git in (False, True):
-                if git:
-                    for args in (('init', '-q'), ('config', 'user.email', 'f@example.invalid'), ('config', 'user.name', 'F'),
-                                 ('add', '-A'), ('commit', '-q', '-m', 'base')):
-                        subprocess.run(['git', *args], cwd=folder, check=True, capture_output=True)
-                # No verify: denied, and the reason names review first when code changed since the last review.
-                self.assertIn('ai-native-verify skill first', run(''))
-                self.assertIn('ai-native-verify skill first', run('R'))
-                self.assertIn('ai-native-verify skill first', run('WR'))
-                self.assertIn('ai-native-review', run('W'))
-                self.assertIn('ai-native-review', run('RW'))
-                self.assertIn('not the built-in verify', run(''))
-                self.assertIn('not the built-in verify', run('RWVR'))
-                self.assertIn('the built-in review and verify do not count', run('W'))
-                self.assertIn('ai-native-sdlc:ai-native-verify', run(''))
-                # Verify on the code the review saw passes; a change between them needs a new review.
-                for allowed in ('V', 'RV', 'WRV', 'RWRV', 'WRVW', 'RVW'):
-                    self.assertEqual(run(allowed), '', allowed)
-                for denied in ('WV', 'RWV', 'WRWV'):
-                    self.assertIn('ai-native-review', run(denied), denied)
-                # Once the review saw the current code, only verify is missing.
-                self.assertIn('ai-native-verify skill again', run('RWVR'))
-                self.assertNotIn('ai-native-review', run('RWVR'))
-                self.assertEqual(run('RWVRV'), '')
-                self.assertIn('ai-native-review', run('WVRW'))
-                # A recorded claim uses up the verify before it: a reopened change needs review and verify again.
-                self.assertIn('ai-native-review', run('WRVCBW'))
-                self.assertIn('ai-native-review', run('WRVCBWV'))
-                self.assertIn('ai-native-verify skill first', run('WRVCBWR'))
-                self.assertEqual(run('WRVCBWRV'), '')
-                # A claim that never landed (a refused or failed write) used nothing up, and neither did a claim on
-                # another change.
-                self.assertEqual(run('RVf'), '')
-                self.assertEqual(run('RVfe'), '')
-                self.assertEqual(run('RVO'), '')
-                # The denial names the files that changed, so output that is not code can be ignored or removed.
-                self.assertIn('a.py', run('RWV'))
-                # A session whose record starts at verify has no reviewed code to compare with.
-                self.assertIn('ai-native-review', run('V', aRouter=False))
-                self.assertIn('ai-native-review', run('', aRouter=False))
-                self.assertEqual(run('RV', aRouter=False), '')
-                if git:
-                    # A commit changes nothing about which code the review saw.
-                    self.assertEqual(run('WRGV'), '')
-                    self.assertEqual(run('WGRV'), '')
-                    self.assertIn('ai-native-review', run('WRWGV'))
-                    self.assertIn('ai-native-review', run('GRWGV'))
-                # Skills that ran inside a sub-agent do not count, nor does a skill of that name from elsewhere; a
-                # typed command does.
-                self.assertIn('ai-native-verify skill first', run('Rb'))
-                self.assertIn('ai-native-verify skill first', run('rv'))
-                self.assertEqual(run('Rt'), '')
-            # Files that Git ignores, and the lifecycle folder, are not code.
-            (project / '.gitignore').write_text('*.log\n__pycache__/\n', encoding='utf-8')
-            subprocess.run(['git', 'commit', '-q', '-a', '-m', 'ignore'], cwd=folder, capture_output=True)
-            subprocess.run(['git', 'add', '.gitignore'], cwd=folder, check=True, capture_output=True)
-            subprocess.run(['git', 'commit', '-q', '-m', 'ignore'], cwd=folder, check=True, capture_output=True)
-            noise = run('R')
-            (project / 'test.log').write_text('noise\n', encoding='utf-8')
-            (project / '__pycache__').mkdir()
-            (project / '__pycache__' / 'a.pyc').write_bytes(b'\0')
-            (project / '.sdlc' / 'changes' / 'notes.md').write_text('n\n', encoding='utf-8')
-            self.assertEqual(edit_guard.fingerprint(project), edit_guard.fingerprint(project))
-            before = edit_guard.fingerprint(project)
-            (project / 'test.log').write_text('more noise\n', encoding='utf-8')
-            self.assertEqual(edit_guard.fingerprint(project), before)
-            (project / 'new.py').write_text('y = 1\n', encoding='utf-8')
-            self.assertNotEqual(edit_guard.fingerprint(project), before)
-            self.assertTrue(noise)
-
+            project, run = Path(folder), self.claimRunner(folder)
+            self.claimSequences(run, False)
             # An unknown fingerprint never denies, and neither does a record that cannot be written.
             with mock.patch.object(edit_guard, 'fingerprint', return_value=None):
                 self.assertEqual(run('RWV'), '')
-            # A project with no code yet is known, not unknown: its first code needs a review like any other.
-            with tempfile.TemporaryDirectory() as empty:
-                (Path(empty) / '.sdlc').mkdir()
-                self.assertEqual(edit_guard.fingerprint(Path(empty)), {})
-                self.assertEqual(edit_guard.changed({}, {'app.py': '1'}), ['app.py'])
-                self.assertEqual(edit_guard.changed(None, {'app.py': '1'}), [])
             # A claim that landed is recorded before the skills that follow it, also when no write came between,
             # and a damaged note of a claim is dropped (checked inside the step).
             self.assertIn('ai-native-verify skill first', run('WRVCBR'))
@@ -583,28 +561,6 @@ class EditGuardTest(unittest.TestCase):
             self.assertIn('ai-native-verify skill first', run('RVx'))
             with mock.patch.dict(os.environ, {'CLAUDE_PLUGIN_DATA': str(project / 'a.py')}):
                 self.assertEqual(run('W'), '')
-            # A project in a subfolder of its repository: a changed tracked file is seen, and so is every file of a
-            # large project, so a denial can always name what changed.
-            with tempfile.TemporaryDirectory() as outer:
-                inner = Path(outer) / 'apps' / 'web'
-                (inner / '.sdlc').mkdir(parents=True)
-                (inner / 'a.py').write_text('x = 1\n', encoding='utf-8')
-                for args in (('init', '-q'), ('config', 'user.email', 'f@example.invalid'), ('config', 'user.name', 'F'),
-                             ('add', '-A'), ('commit', '-q', '-m', 'base')):
-                    subprocess.run(['git', *args], cwd=outer, check=True, capture_output=True)
-                seen = edit_guard.fingerprint(inner)
-                self.assertEqual(set(seen), {'a.py'})
-                (inner / 'a.py').write_text('x = 2\n', encoding='utf-8')
-                self.assertEqual(edit_guard.changed(seen, edit_guard.fingerprint(inner)), ['a.py'])
-                for number in range(5200):
-                    (inner / f'f{number}.txt').write_text('', encoding='utf-8')
-                self.assertEqual(len(edit_guard.fingerprint(inner)), 5201)
-            # Without Git, folders that hold no code are left out, also when the project root holds no file.
-            with tempfile.TemporaryDirectory() as bare:
-                for name in ('src/a.py', '.sdlc/changes/x/state.md', 'node_modules/m/index.js', 'build/out.js'):
-                    (Path(bare) / name).parent.mkdir(parents=True, exist_ok=True)
-                    (Path(bare) / name).write_text('x\n', encoding='utf-8')
-                self.assertEqual(set(edit_guard.fingerprint(Path(bare))), {'src/a.py'})
 
             # What counts as the claim.
             def edit(aOld, aNew):
@@ -645,6 +601,71 @@ class EditGuardTest(unittest.TestCase):
             # The approvals gate still comes first for a write outside .sdlc/.
             outside = lambda aState: {'tool_name': 'Edit', 'tool_input': {'file_path': str(project / 'a.py')}}
             self.assertIn('plan', run('', aState='lane: standard\n', aClaim=outside))
+
+    def test_verified_claim_git(self):
+        # The same sequences where the fingerprint comes from Git, plus the ones that commit.
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as data, \
+                mock.patch.dict(os.environ, {'CLAUDE_PLUGIN_DATA': data}):
+            (Path(folder) / 'a.py').write_text('x = 1\n', encoding='utf-8')
+            for args in (('init', '-q'), ('config', 'user.email', 'f@example.invalid'), ('config', 'user.name', 'F'),
+                         ('add', '-A'), ('commit', '-q', '-m', 'base')):
+                subprocess.run(['git', *args], cwd=folder, check=True, capture_output=True)
+            self.claimSequences(self.claimRunner(folder), True)
+
+    def test_fingerprint(self):
+        # What the fingerprint of the project's code leaves out, and what it always sees.
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as data, \
+                mock.patch.dict(os.environ, {'CLAUDE_PLUGIN_DATA': data}):
+            project, run = Path(folder), self.claimRunner(folder)
+            (project / 'a.py').write_text('x = 1\n', encoding='utf-8')
+            for args in (('init', '-q'), ('config', 'user.email', 'f@example.invalid'), ('config', 'user.name', 'F'),
+                         ('add', '-A'), ('commit', '-q', '-m', 'base')):
+                subprocess.run(['git', *args], cwd=folder, check=True, capture_output=True)
+            # Files that Git ignores, and the lifecycle folder, are not code.
+            (project / '.gitignore').write_text('*.log\n__pycache__/\n', encoding='utf-8')
+            subprocess.run(['git', 'commit', '-q', '-a', '-m', 'ignore'], cwd=folder, capture_output=True)
+            subprocess.run(['git', 'add', '.gitignore'], cwd=folder, check=True, capture_output=True)
+            subprocess.run(['git', 'commit', '-q', '-m', 'ignore'], cwd=folder, check=True, capture_output=True)
+            noise = run('R')
+            (project / 'test.log').write_text('noise\n', encoding='utf-8')
+            (project / '__pycache__').mkdir()
+            (project / '__pycache__' / 'a.pyc').write_bytes(b'\0')
+            (project / '.sdlc' / 'changes' / 'notes.md').write_text('n\n', encoding='utf-8')
+            self.assertEqual(edit_guard.fingerprint(project), edit_guard.fingerprint(project))
+            before = edit_guard.fingerprint(project)
+            (project / 'test.log').write_text('more noise\n', encoding='utf-8')
+            self.assertEqual(edit_guard.fingerprint(project), before)
+            (project / 'new.py').write_text('y = 1\n', encoding='utf-8')
+            self.assertNotEqual(edit_guard.fingerprint(project), before)
+            self.assertTrue(noise)
+            # A project with no code yet is known, not unknown: its first code needs a review like any other.
+            with tempfile.TemporaryDirectory() as empty:
+                (Path(empty) / '.sdlc').mkdir()
+                self.assertEqual(edit_guard.fingerprint(Path(empty)), {})
+                self.assertEqual(edit_guard.changed({}, {'app.py': '1'}), ['app.py'])
+                self.assertEqual(edit_guard.changed(None, {'app.py': '1'}), [])
+            # A project in a subfolder of its repository: a changed tracked file is seen, and so is every file of a
+            # large project, so a denial can always name what changed.
+            with tempfile.TemporaryDirectory() as outer:
+                inner = Path(outer) / 'apps' / 'web'
+                (inner / '.sdlc').mkdir(parents=True)
+                (inner / 'a.py').write_text('x = 1\n', encoding='utf-8')
+                for args in (('init', '-q'), ('config', 'user.email', 'f@example.invalid'), ('config', 'user.name', 'F'),
+                             ('add', '-A'), ('commit', '-q', '-m', 'base')):
+                    subprocess.run(['git', *args], cwd=outer, check=True, capture_output=True)
+                seen = edit_guard.fingerprint(inner)
+                self.assertEqual(set(seen), {'a.py'})
+                (inner / 'a.py').write_text('x = 2\n', encoding='utf-8')
+                self.assertEqual(edit_guard.changed(seen, edit_guard.fingerprint(inner)), ['a.py'])
+                for number in range(5200):
+                    (inner / f'f{number}.txt').write_text('', encoding='utf-8')
+                self.assertEqual(len(edit_guard.fingerprint(inner)), 5201)
+            # Without Git, folders that hold no code are left out, also when the project root holds no file.
+            with tempfile.TemporaryDirectory() as bare:
+                for name in ('src/a.py', '.sdlc/changes/x/state.md', 'node_modules/m/index.js', 'build/out.js'):
+                    (Path(bare) / name).parent.mkdir(parents=True, exist_ok=True)
+                    (Path(bare) / name).write_text('x\n', encoding='utf-8')
+                self.assertEqual(set(edit_guard.fingerprint(Path(bare))), {'src/a.py'})
 
     def test_scratch_files(self):
         # A throwaway file is not project code: the system temp folder and files that Git ignores are open before
