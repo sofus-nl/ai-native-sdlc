@@ -2,10 +2,12 @@
 
 ## 0.13.1 - Unreleased
 
-- Verification: `scripts/test_edit_guard.py` (35 tests), `scripts/test_skills.py`, and `scripts/test_behavior_check.py` pass on native Windows. The symlink case ran: this account can create symlinks. The behavior suite did not run: no case writes under a `.sdlc` folder other than the project's own.
+- Verification: `scripts/test_edit_guard.py` (37 tests after the split below; 35 when the hook fix was made), `scripts/test_skills.py`, and `scripts/test_behavior_check.py` pass on native Windows. The symlink case ran: this account can create symlinks. The behavior suite did not run: no case writes under a `.sdlc` folder other than the project's own.
 - Hook, fixed: `hooks/edit_guard.py` `inSdlc` counted any path with a `.sdlc` component as a lifecycle file, so `src/.sdlc/app.py` or a link under `.sdlc/` that points at source code skipped the lane and gates. A path now counts only when it resolves, links included, into the `.sdlc` folder of a project root. A subfolder cwd is not a root unless it holds `.git` or `.sdlc`. Writes to a temp folder stay allowed, as before. No transcript shows an agent using the old gap (ADR-013).
 - Docs, changed: README and SECURITY.md state two limits of the guard. It does not see writes through MCP tools, such as a filesystem server. It is a workflow aid, not a security boundary: a mod the user installs runs before it and can rewrite a tool call or answer it so the guard never runs; managed settings can refuse users' mods with `allowManagedModsOnly`.
 - Docs, added: ADR-014 records the five proposals of the 2026-12-11 weekly research. Two are adopted as documentation; none changes a skill or the hook.
+- Docs, changed: the release checklist in `docs/versioning.md` says which behavior checks a release needs by what it changes: none for documentation, unit tests and one manual session for the hook, the cases that use a leaf skill for that skill, the full suite for the router, an invariant, or a lane gate. The arm without the plugin runs only when the pinned model or the host changes, or for a new or changed case (ADR-015). Not measured: the saving; the arm is half of the runs of a full suite.
+- Tests, changed: `test_verified_claim` is split in three. `test_verified_claim` checks the rules without Git, `test_verified_claim_git` repeats the sequences in a repository, and `test_fingerprint` checks what the fingerprint sees. The claim-form and damaged-record checks now run without Git only; they ran in a repository before. `scripts/test_edit_guard.py` has 37 tests.
 - Source: weekly research of 2026-12-04, proposal 2; weekly research of 2026-12-11.
 
 ## 0.13.0 - 2026-12-04

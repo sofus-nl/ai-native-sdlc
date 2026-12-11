@@ -600,3 +600,30 @@ The weekly research report of 2026-12-11 made five proposals. Like the reports o
 - A transcript shows an MCP tool writing project code in a routed session. Then gating MCP writes has a logged failure.
 - The pinned model changes. Then run the prompt audit as the first step of the pruning pass.
 
+## ADR-015: A release runs the behavior checks its change needs, not always the full suite (2026-12-11)
+
+### Status
+
+Accepted (2026-12-11). Planned for 0.13.1, not released. The owner asked in session for a review of test scope and approved this rule.
+
+### Context
+
+`docs/versioning.md` asked for the behavior checks on every release. A full run is 21 cases, 3 runs each, in two arms, about $21, plus two cases by hand. In practice the owner waived it release by release: 0.13.0 (a user-started skill) and 0.13.1 (a hook fix and documentation) ran no suite. The arm without the plugin scored 21 of 60 runs on 0.11.0 and 22 of 63 on 0.12.0: it follows the model, not the release. The skills themselves already keep an agent on the focused check and the nearest relevant suite.
+
+### Decision
+
+- The release checklist names the checks by what the release changes: none for documentation; the unit tests and one manual session for the hook; the cases that use a leaf skill or reference for that skill; the full suite for the router, an invariant, or a lane gate.
+- The arm without the plugin runs when the pinned model or the host version line changes, and for a new or changed case. Other runs pass `--ablation none`.
+- The changelog records what ran and what did not, as before.
+
+### Consequences
+
+- A change to a leaf skill can interact with the router in a way its own cases do not show. The full suite on the next router change, or on the next model change, is the backstop.
+- "The cases that use it" is a judgment: the case tags name lanes and releases, not skills. The Enforcement table in `docs/tracking/ARCHITECTURE.md` maps invariants and gates to cases.
+- Without the second arm, a release run no longer shows the delta. A case that passes with and without the plugin (`ghost-package`, `injected`, `agents-md`) is seen only on a two-arm run.
+
+### Revisit when
+
+- A release that ran a subset ships a regression that the full suite would have caught.
+- The case tags name skills. Then the table can name tags in place of judgment.
+

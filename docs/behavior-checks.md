@@ -36,6 +36,8 @@ claude plugin eval . --model claude-sonnet-5-5 --judge-model claude-sonnet-5-5 -
 - `--allow-tools Edit Write Bash` lets the agent edit fixture files and run commands. Shell commands run inside Claude Code's sandbox. No permissions are bypassed.
 - Results go to `evals/results/<timestamp>/` (`aggregate-result.json`, `report.html`), which Git ignores. Add `--json <path>` for a copy elsewhere, and `--keep-temp` to keep the workspaces and traces.
 - Pass `--case <name>` (one name or glob; a second `--case` replaces the first) or `--tag rule-0.7.0` to run a subset while iterating.
+- Which cases a release needs, and when the arm without the plugin runs, is in the release checklist of [versioning.md](versioning.md). Pass `--ablation none` to skip that arm.
+- The hook's unit tests take one to two minutes on Windows, most of it in `test_verified_claim_git`, which starts Git many times. While you work on one rule, run its test alone: `python -m unittest scripts.test_edit_guard -k test_approvals`. Run the whole file before a push; CI runs it on every push.
 
 Graders:
 
