@@ -391,6 +391,22 @@ class EditGuardTest(unittest.TestCase):
             # An edit tool path that leaves .sdlc/ again is not a lifecycle file.
             edit = {'tool_name': 'Edit', 'tool_input': {'file_path': str(Path(folder) / '.sdlc' / '..' / 'a.py')}, 'cwd': folder, 'transcript_path': path}
             self.assertIsNotNone(decide(edit))
+            # Only the project's own .sdlc/ is lifecycle: a .sdlc folder deeper in, or one reached
+            # from a subfolder cwd is code.
+            nested = {'tool_name': 'Edit', 'tool_input': {'file_path': str(Path(folder) / 'src' / '.sdlc' / 'a.py')}, 'cwd': folder, 'transcript_path': path}
+            self.assertIsNotNone(decide(nested))
+            for command in ('echo x > src/.sdlc/a.py', 'rm -rf src/.sdlc/a.py'):
+                self.assertIsNotNone(denied(command), command)
+            self.assertIsNotNone(decide({**event, 'tool_input': {'command': 'echo x > .sdlc/a.py'}}))
+            # A link inside .sdlc/ that points at source code is not lifecycle either.
+            (Path(folder) / 'src').mkdir(exist_ok=True)
+            (Path(folder) / '.sdlc' / 'changes').mkdir(parents=True, exist_ok=True)
+            try:
+                os.symlink(Path(folder) / 'src', Path(folder) / '.sdlc' / 'changes' / 'link', target_is_directory=True)
+            except OSError:
+                pass  # shortcut: no symlink privilege on this Windows account, so the link case is skipped here.
+            else:
+                self.assertIsNotNone(denied('echo x > .sdlc/changes/link/a.py'))
             # Long input stays fast: an unterminated heredoc and a long token must not take seconds.
             started = time.perf_counter()
             self.assertIsNotNone(denied('cat <<A > x.py' + '\n' * 40000))

@@ -86,9 +86,21 @@ STATUS = re.compile(r'^[ \t]*status:\s*["\']?verified\b', re.I | re.M)
 ROUTED = []
 
 
-def inSdlc(aTarget):
-    parts = re.split(r'[\\/]+', aTarget)
-    return '.sdlc' in parts and '..' not in parts
+def inSdlc(aTarget, aRoots):
+    """A path in the .sdlc folder of a project root once links are resolved. A .sdlc folder anywhere else is code."""
+    base = aRoots[0] if aRoots else Path.cwd()
+
+    def real(aPath):
+        text = str(aPath).replace('\\', '/')
+        if os.name == 'nt':
+            # Git Bash spells a drive as /c/, WSL as /mnt/c/, Cygwin as /cygdrive/c/.
+            text = re.sub(r'^/(?:mnt/|cygdrive/)?([a-zA-Z])/', r'\1:/', text)
+        return os.path.normcase(os.path.realpath(base / text))
+    # A subfolder cwd is not a root of its own, so `.sdlc/` written from `src/` is `src/.sdlc/`, which is code.
+    homes = [real(r / '.sdlc') for r in aRoots if (r / '.git').exists() or (r / '.sdlc').is_dir()
+             or not any(o in r.parents for o in aRoots)]
+    target = real(aTarget)
+    return any(target == h or target.startswith(h + os.sep) for h in homes)
 
 
 def inScratch(aTarget, aRoots):
@@ -248,7 +260,7 @@ def shellWritesOutsideSdlc(aCommand, aRoots=()):
         # A redirect with nothing after it is a stray `>` in text, not a write.
         for target in map(resolve, filter(unquote, REDIRECT.findall(segment))):
             null = re.search(r'(?:^|/)(?:dev/null|nul|\$null)$', target.lower())
-            if not null and not inSdlc(target) and not inScratch(target, aRoots):
+            if not null and not inSdlc(target, aRoots) and not inScratch(target, aRoots):
                 return f'redirect to {target}'
         found = SHELL_WRITE.search(segment)
         if not found:
@@ -273,7 +285,7 @@ def shellWritesOutsideSdlc(aCommand, aRoots=()):
         operands = operands[1:] if found.group(1).lower().startswith('sed') else operands
         # A copy writes its destination only, the last operand unless an option names it; the others are read.
         operands = [into or operands[-1]] if operands and re.match(r'cp|copy-item', found.group(1), re.I) else operands
-        if not operands or not all(inSdlc(o) or inScratch(o, aRoots) for o in operands):
+        if not operands or not all(inSdlc(o, aRoots) or inScratch(o, aRoots) for o in operands):
             return found.group(1)
     # A script write inside quoted text is data, unless an interpreter or heredoc could run it.
     found = SCRIPT_WRITE.search(str(aCommand) if runs or INTERPRETER.search(bare) or '<<' in bare else bare)
@@ -591,9 +603,9 @@ def decide(aEvent, aAttempt=0):
     detected, claim = '', claimsVerified(tool, args, projectRoots(aEvent))
     if tool in EDIT_TOOLS:
         target = str(args.get('file_path') or args.get('notebook_path') or '')
-        if not inSdlc(target) and inScratch(target, projectRoots(aEvent)):
+        if not inSdlc(target, projectRoots(aEvent)) and inScratch(target, projectRoots(aEvent)):
             return None
-        lifecycle = inSdlc(target)
+        lifecycle = inSdlc(target, projectRoots(aEvent))
     elif tool in SHELL_TOOLS:
         detected = shellWritesOutsideSdlc(str(args.get('command') or ''), projectRoots(aEvent))
         lifecycle = not detected
