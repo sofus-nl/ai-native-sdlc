@@ -17,6 +17,8 @@ Only the latest release gets security fixes. The plugin is pre-1.0; a fix ships 
   - It reads the session transcript and the project's `.sdlc/` files. It hashes the project's files to see what changed: through `git` in a Git repository, and by reading the files directly in a folder without Git, where it stops after about 2,000 files.
   - It writes a record file and a short-lived claim file per session in the plugin's data folder, or in the system temp folder when the host names no data folder. It deletes session files older than 14 days from that folder.
   - It makes no network connection.
+  - It sees file edits through `Edit`, `Write`, `MultiEdit`, and `NotebookEdit`, and shell commands through `Bash` and `PowerShell`. It does not see writes through MCP tools.
+  - It is a workflow aid, not a security boundary. A mod the user installs runs before it and can rewrite a tool call or answer it so the guard never runs. Managed settings can refuse users' mods with `allowManagedModsOnly`.
 - On Codex the plugin registers no hook.
 - The plugin bundles no third-party code and needs no API key.
 

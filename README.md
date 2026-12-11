@@ -150,6 +150,10 @@ An organisation that sets `allowManagedHooksOnly` stops plugin hooks, so `edit_g
 
 Claude Code's Code Mode is untested. The guard reads `Skill`, `Edit`, and shell calls from the transcript, and Code Mode records them as `REPL`.
 
+The guard sees only the built-in edit tools (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`) and shell commands (`Bash`, `PowerShell`). A write through an MCP tool, such as a filesystem server, is not checked, so it can change files before a lane is stated or a plan approved.
+
+The guard is a workflow aid, not a security boundary. A mod the user installs runs its `tool.call` hook before plugin `PreToolUse` hooks; it can rewrite a call, or answer it so that the guard never runs. An organisation can refuse users' mods with the `allowManagedModsOnly` option of the built-in guard in managed settings (see Claude Code's documentation on managing mods).
+
 ## Troubleshooting
 
 - **Skills are missing:** verify installation with `claude plugin list --json` or `codex plugin list`, then start a fresh session/task.
