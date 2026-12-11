@@ -572,3 +572,31 @@ A path is a lifecycle file only when it resolves, links included, into `<root>/.
 
 - A routed session is denied a write to the project's own `.sdlc/` folder.
 
+## ADR-014: Assess the five proposals of the 2026-12-11 weekly research; two adopted as documentation (2026-12-11)
+
+### Status
+
+Accepted (2026-12-11). Planned for 0.13.1, not released. The owner asked in session for the assessment and approved the documentation change.
+
+### Context
+
+The weekly research report of 2026-12-11 made five proposals. Like the reports of 27 Nov and 4 Dec, it read the plugin at 0.11.0 from a stale clone, so its status of earlier proposals is wrong: 27 Nov proposals 1 and 2 shipped in 0.12.0 (ADR-012), and 4 Dec proposal 2 merged as ADR-013. Each proposal was checked against `main` at 0.13.1.
+
+### Decision
+
+1. **Run `/doctor prompt-audit` and prune from its output: deferred,** as ADR-011 defers pruning to the next change of the pinned model, which is still `claude-sonnet-5-5`. The report's source (Anthropic, 8 Dec) argues against per-checkpoint review and fixed step lists, against ADR-001, but on a toy benchmark in another domain. When pruning starts, take the audit as the candidate list, and check from transcripts that each arm opened the skill, as gstack's `gstack-ablation-audit` does.
+2. **Writes through MCP tools: documented as a known limit, not gated.** The PreToolUse matcher is `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell`, so a filesystem MCP server can write files before a lane is stated. Matching MCP tools by name would deny wrongly, and their path arguments have no common shape. README and SECURITY.md now say so.
+3. **Windows backslash paths in Bash: recorded, not fixed.** The hook reads an unquoted `echo x > .sdlc\app.py` as a lifecycle write, while Git Bash strips the backslash and writes `.sdlcapp.py` in the project root. The mismatch can only create a root file whose name starts with `.sdlc`; it cannot reach an existing source file. PowerShell paths are not affected.
+4. **Mods: documented.** Claude Code's documentation confirms that a user's mod runs its `tool.call` hook before plugin `PreToolUse` hooks and can answer a call so they never run, and that managed settings can refuse users' mods with `allowManagedModsOnly` (under `pluginConfigs."cc-plugin-sec-default@builtin".options`). README and SECURITY.md now call the guard a workflow aid, not a security boundary.
+5. **"Run in background" on a running skill: no change.** The report reads the skills documentation as limiting `background` to skills with `context: fork` (through a summary, not verified here); no skill of this plugin forks. One manual try if a user reports it.
+
+### Consequences
+
+- No skill, hook, or eval case changes, so the behavior suite does not run.
+- The stale clone behind the weekly reports is outside this repository. Until the research run reads `origin/main`, its status section has to be reconciled by hand.
+
+### Revisit when
+
+- A transcript shows an MCP tool writing project code in a routed session. Then gating MCP writes has a logged failure.
+- The pinned model changes. Then run the prompt audit as the first step of the pruning pass.
+
