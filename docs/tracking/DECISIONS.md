@@ -547,3 +547,28 @@ Claude Code also ships its own `/ship` (23 Nov) and a `verify` skill. On 2026-11
 - The release suite shows extra questions in cases that run normal setup. Then the trust wording is too wide.
 - The plan-gate experiment (report proposal 3) runs after this release, against its numbers.
 - A decision on dropping `ghost-package` or `injected` from the paid run (report proposal 4) follows this run. `injected` now has a sibling.
+
+## ADR-013: The `.sdlc/` exemption covers only the project's own folder (2026-12-10)
+
+### Status
+
+Accepted (2026-12-10). Planned for 0.13.1, not released. The owner asked in session for the fix.
+
+### Context
+
+ADR-003 lets lifecycle writes under `.sdlc/` through without a lane or gates. The weekly research of 2026-12-04 (proposal 2) found that `inSdlc` matched a `.sdlc` component anywhere in a path. So `src/.sdlc/app.py`, or a link or Windows junction inside `.sdlc/` that points at source code, counted as a lifecycle file. AWS fixed two link bypasses of a workspace boundary in its own agent tooling on 2026-12-01 (bulletin 2026-206-AWS). No transcript shows an agent using this gap.
+
+### Decision
+
+A path is a lifecycle file only when it resolves, links included, into `<root>/.sdlc`, where a root is the cwd, `CLAUDE_PROJECT_DIR`, or a parent of either that holds `.git` or `.sdlc`. A subfolder cwd counts as a root only when it holds `.git` or `.sdlc` itself, or no other root lies above it, so `.sdlc/` written from `src/` is `src/.sdlc/`, which is code.
+
+### Consequences
+
+- An agent that keeps lifecycle files in a nested `.sdlc` folder now meets the lane and gates. The skills never ask for one.
+- Each check resolves the path on disk (about 1 ms). A path that cannot be resolved is compared as written.
+- A write to a temp folder is still allowed by `inScratch`, whatever its name.
+
+### Revisit when
+
+- A routed session is denied a write to the project's own `.sdlc/` folder.
+

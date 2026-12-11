@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.1 - Unreleased
+
+- Verification: `scripts/test_edit_guard.py` (35 tests), `scripts/test_skills.py`, and `scripts/test_behavior_check.py` pass on native Windows. The symlink case ran: this account can create symlinks. The behavior suite did not run: no case writes under a `.sdlc` folder other than the project's own.
+- Hook, fixed: `hooks/edit_guard.py` `inSdlc` counted any path with a `.sdlc` component as a lifecycle file, so `src/.sdlc/app.py` or a link under `.sdlc/` that points at source code skipped the lane and gates. A path now counts only when it resolves, links included, into the `.sdlc` folder of a project root. A subfolder cwd is not a root unless it holds `.git` or `.sdlc`. Writes to a temp folder stay allowed, as before. No transcript shows an agent using the old gap (ADR-013).
+- Source: weekly research of 2026-12-04, proposal 2.
+
 ## 0.13.0 - 2026-12-04
 
 - Verification: `python scripts/check_version.py` and `--self-test` pass; `scripts/test_edit_guard.py` (35 tests), `scripts/test_skills.py` (12), and `scripts/test_behavior_check.py` (8) pass on native Windows; CI passed on PR #24. The behavior suite did not run: none of its 21 cases uses `push-some-more`, which only the user can start, and the release changes no router, leaf skill, or hook. The owner chose to release without it. The skill was not tried in a live session, and Codex was not run; Codex may ignore `disable-model-invocation`.
