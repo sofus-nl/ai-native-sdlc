@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.2 - 2026-12-28
+
+- Verification: `python scripts/check_version.py` and `--self-test`, `scripts/test_edit_guard.py`, `scripts/test_skills.py`, `scripts/test_behavior_check.py`, and `claude plugin validate .` pass on native Windows. The behavior suite did not run: documentation only (ADR-015). Codex was not run. No skill or hook changed.
+- Docs, corrected: the README no longer steers Controlled work from `claude-sonnet-5-5` to `claude-sonnet-5` on the 0.5.0 results alone. It states what later releases recorded: `payment-build` passed on 0.7.2, 0.10.0, and 0.11.0, and `payment` passed 8 of 9 runs on 0.11.0 and 3 of 3 on 0.12.0. This is still not a full qualification. `docs/behavior-checks.md` says the same.
+- Docs, added: the README says how to enable the plugin for cloud sessions, because a local install does not carry over. The guard was seen to deny a write without a lane in one scheduled cloud session on 2026-12-28, with 0.13.1. In that session it also denied one shell write after a lane had been stated; the cause was not found.
+- Docs, fixed: the README's pinned install commands name this release. They still named `v0.11.0`.
+- Source: weekly research of 2026-12-25, proposals 2 and 5.
+
 ## 0.13.1 - 2026-12-11
 
 - Verification: `scripts/test_edit_guard.py` (37 tests after the split below; 35 when the hook fix was made), `scripts/test_skills.py`, and `scripts/test_behavior_check.py` pass on native Windows. The symlink case ran: this account can create symlinks. The behavior suite did not run, by the release rule of ADR-015 for a hook and documentation change: no case writes under a `.sdlc` folder other than the project's own. Release checks on 2026-12-11 on `main` at `67b9ac1`: `python scripts/check_version.py` and `--self-test`, the three unit-test files, and `claude plugin validate .` pass (one warning: no icon); CI passed on PRs #26, #27, and #28. Manual session for the hook fix: Claude Code 2.1.345, native Windows, `claude-sonnet-5-5`, `--plugin-dir` on `main`, `--setting-sources project,local`, cost $0.43. In a routed Standard session with no plan approved, a Write to `src/.sdlc/helper.py` was denied with the approvals message, and the file was not created. Codex was not run.

@@ -25,6 +25,12 @@ Start a new Claude Code session, or run `/reload-plugins` in an existing one. Th
 /ai-native-sdlc:ai-native-sdlc Add CSV export to the existing reports page. Reuse the current data and UI components.
 ```
 
+#### Cloud sessions
+
+A plugin installed on your computer does not carry over to Claude Code cloud sessions or cloud Project threads, and a cloud session does not add a marketplace that a repository declares in `.claude/settings.json`. Add this marketplace and enable the plugin for your account at [claude.ai/customize/plugins](https://claude.ai/customize/plugins), then start a new session. On Team and Enterprise plans, an owner controls which options you have. See [how plugins load](https://code.claude.com/docs/en/plugins/loading).
+
+To check it, run `claude plugin list` in the cloud session: the plugin shows as `ai-native-sdlc@synced`. The guard hook then runs there too. This was tried in one scheduled cloud session, with 0.13.1; a Project thread was not tried.
+
 ### OpenAI Codex
 
 Run in a terminal:
@@ -118,8 +124,8 @@ A plugin runs with your rights, so review it before you trust it. This one ships
 An update replaces the files you reviewed. To stay on a reviewed revision, pin the marketplace when you add it:
 
 ```sh
-claude plugin marketplace add sofus-nl/ai-native-sdlc@v0.11.0
-codex plugin marketplace add sofus-nl/ai-native-sdlc --ref v0.11.0
+claude plugin marketplace add sofus-nl/ai-native-sdlc@v0.13.2
+codex plugin marketplace add sofus-nl/ai-native-sdlc --ref v0.13.2
 ```
 
 - **Claude Code, tag:** the suffix takes a branch or a tag. Auto-update is off by default for a third-party marketplace such as this one; check it under `/plugin` > Marketplaces.
@@ -159,7 +165,7 @@ The guard is a workflow aid, not a security boundary. A mod the user installs ru
 - **Skills are missing:** verify installation with `claude plugin list --json` or `codex plugin list`, then start a fresh session/task.
 - **You installed an earlier local version:** it may coexist under `ai-native-sdlc@personal` in Codex. Keep one active copy if duplicate skills appear.
 - **Too much ceremony:** state the actual scope and ask the router to explain its lane choice. A genuinely low-risk edit should use Fast.
-- **Controlled gates skipped on `claude-sonnet-5-5`:** in 0.5.0 behavior checks, this model did not reliably follow Controlled gates such as the separate test author, final verification, and the specification's Reference oracle. It is not yet qualified for Controlled work. Use `claude-sonnet-5` or another qualified model, and confirm that `state.md` records intent, design, and plan approvals before any code changes.
+- **Controlled gates skipped on `claude-sonnet-5-5`:** in the 0.5.0 behavior checks, this model skipped gates such as the separate test author and final verification. Later releases did better on the same model: the `payment-build` case, which builds a Controlled change through those gates, passed its one recorded run on each of 0.7.2, 0.10.0, and 0.11.0, and the plan-only `payment` case passed 8 of 9 runs on 0.11.0 and 3 of 3 on 0.12.0. That is one fixture and few runs, not a full qualification, and newer models have not been measured. On any model, confirm that `state.md` records the intent, design, and plan approvals before code changes, and the checkpoint approval after checkpoint 1.
 - **Writes denied with "State the lane" or "records these approvals":** in Claude Code, the plugin's guard hook (`hooks/edit_guard.py`, needs `python` on PATH) blocks file changes until the lane is stated and the active change's `state.md` (the one the session last wrote, or else last read) records the required approvals. Ask the router to state the lane, or record the approval you gave. A command that adds a package (`npm install <package>`, `pip install <package>`, and the like) counts as such a file change: it needs a stated lane, and in Standard and Controlled work the approvals. A restore such as `npm ci` does not count. The guard is not available on Codex.
 - **A probe, benchmark, or other throwaway file denied before the plan is approved:** such files are open in two places. One is the system temp folder. The other is any file that Git ignores, so a scratch folder inside the project needs one line in `.gitignore` (for example `.scratch/`). They do not belong under `.sdlc/`.
 - **A `state.md` write denied with "records status: verified only after":** in Standard and Controlled work, the guard lets the agent record `status: verified` only after it invoked the verify skill in the same session, on the files its last review saw. The message names the skill to invoke and the files that changed since the review; if one of those is test output and not code, remove it or let Git ignore it. If you verified the change yourself, edit `state.md` by hand.
