@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0 - 2026-12-29
+
+- Verification: `scripts/test_edit_guard.py` (42 tests), `scripts/test_skills.py` (12), `scripts/test_behavior_check.py` (8), and `python scripts/check_version.py` with `--self-test` pass on Linux. The behavior suite did not run, by the release rule of ADR-015 for a hook change. Session for the changed rule: Claude Code 2.1.358 on Linux, `--plugin-dir`, four turns in one resumed session, with the model's replies scripted by a local stand-in for the API, because the container had no signed-in account. The host, its hook events, and its transcript were real; no model judged anything. A self-approved plan was denied, the same write passed after the next reply, a replaced plan with a new self-approval was denied, and `sdlc guard off` lifted the denial. Not tried on a live host: an answered question box, and a scheduled turn (both are unit-tested). Windows and Codex were not run.
+- Hook, changed: an approval in `state.md` counts only when the user replied while the approved document had its present text (`intent.md`, `spec.md`, or `plan.md`). Before, an agent could approve its own plan and change code in the same turn, and an approval could precede its document. In Controlled work a later change to `intent.md` or `spec.md` needs a new reply; a changed `plan.md` keeps its approval, because build records deviations there. ADR-016 has the reasons and the limits: the check proves a reply, not consent.
+- Hook, added: `sdlc guard off` and `sdlc guard on`, typed by the user as a whole message, switch the guard for the session. The hook now also runs when the user sends a prompt and after an answered question. It stores no prompt text.
+- Migration: an unattended run that records its own approvals is now denied. Give the approval in a second message, or start the run with the approved documents on disk.
+
 ## 0.13.2 - 2026-12-28
 
 - Verification: `python scripts/check_version.py` and `--self-test`, `scripts/test_edit_guard.py`, `scripts/test_skills.py`, `scripts/test_behavior_check.py`, and `claude plugin validate .` pass on native Windows. The behavior suite did not run: documentation only (ADR-015). Codex was not run. No skill or hook changed.

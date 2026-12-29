@@ -119,13 +119,13 @@ For the software you build with this plugin, planning, verification, and shippin
 
 ## Security
 
-A plugin runs with your rights, so review it before you trust it. This one ships Markdown skills and, on Claude Code, one hook: `hooks/edit_guard.py`. Claude Code runs a plugin hook with your full user permissions, outside the Bash sandbox. The hook reads the session transcript and `.sdlc/` files, hashes the project's files to see what changed, keeps a small record per session in the plugin's data folder, and makes no network connection; [SECURITY.md](SECURITY.md) has the full list. On Codex the plugin registers no hook. To list what an installed plugin registers on Claude Code, run `claude plugin details ai-native-sdlc`.
+A plugin runs with your rights, so review it before you trust it. This one ships Markdown skills and, on Claude Code, one hook: `hooks/edit_guard.py`. Claude Code runs a plugin hook with your full user permissions, outside the Bash sandbox. The hook reads each prompt you send, the session transcript, and `.sdlc/` files, hashes the project's files to see what changed, keeps a small record per session in the plugin's data folder, and makes no network connection; [SECURITY.md](SECURITY.md) has the full list. On Codex the plugin registers no hook. To list what an installed plugin registers on Claude Code, run `claude plugin details ai-native-sdlc`.
 
 An update replaces the files you reviewed. To stay on a reviewed revision, pin the marketplace when you add it:
 
 ```sh
-claude plugin marketplace add sofus-nl/ai-native-sdlc@v0.13.2
-codex plugin marketplace add sofus-nl/ai-native-sdlc --ref v0.13.2
+claude plugin marketplace add sofus-nl/ai-native-sdlc@v0.14.0
+codex plugin marketplace add sofus-nl/ai-native-sdlc --ref v0.14.0
 ```
 
 - **Claude Code, tag:** the suffix takes a branch or a tag. Auto-update is off by default for a third-party marketplace such as this one; check it under `/plugin` > Marketplaces.
@@ -158,6 +158,8 @@ Claude Code's Code Mode is untested. The guard reads `Skill`, `Edit`, and shell 
 
 The guard sees only the built-in edit tools (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`) and shell commands (`Bash`, `PowerShell`). A write through an MCP tool, such as a filesystem server, is not checked, so it can change files before a lane is stated or a plan approved.
 
+The approval check shows that you replied while the document was there to read. It does not show that you read it or said yes. When a session starts, documents already on disk count as seen from your first message. A reply you type while a scheduled turn runs may not count; reply again. Accepting Claude Code's own plan mode dialog is not counted as a reply. When a session has no recorded reply, for example after a plugin update halfway, approvals count as they did before 0.14.0.
+
 The guard is a workflow aid, not a security boundary. A mod the user installs runs its `tool.call` hook before plugin `PreToolUse` hooks; it can rewrite a call, or answer it so that the guard never runs. An organisation can refuse users' mods with the `allowManagedModsOnly` option of the built-in guard in managed settings (see Claude Code's documentation on managing mods).
 
 ## Troubleshooting
@@ -167,6 +169,8 @@ The guard is a workflow aid, not a security boundary. A mod the user installs ru
 - **Too much ceremony:** state the actual scope and ask the router to explain its lane choice. A genuinely low-risk edit should use Fast.
 - **Controlled gates skipped on `claude-sonnet-5-5`:** in the 0.5.0 behavior checks, this model skipped gates such as the separate test author and final verification. Later releases did better on the same model: the `payment-build` case, which builds a Controlled change through those gates, passed its one recorded run on each of 0.7.2, 0.10.0, and 0.11.0, and the plan-only `payment` case passed 8 of 9 runs on 0.11.0 and 3 of 3 on 0.12.0. That is one fixture and few runs, not a full qualification, and newer models have not been measured. On any model, confirm that `state.md` records the intent, design, and plan approvals before code changes, and the checkpoint approval after checkpoint 1.
 - **Writes denied with "State the lane" or "records these approvals":** in Claude Code, the plugin's guard hook (`hooks/edit_guard.py`, needs `python` on PATH) blocks file changes until the lane is stated and the active change's `state.md` (the one the session last wrote, or else last read) records the required approvals. Ask the router to state the lane, or record the approval you gave. A command that adds a package (`npm install <package>`, `pip install <package>`, and the like) counts as such a file change: it needs a stated lane, and in Standard and Controlled work the approvals. A restore such as `npm ci` does not count. The guard is not available on Codex.
+- **Writes denied with "does not count yet":** `state.md` records an approval, but you have not replied since the document it covers got its current text: the agent approved its own document, or changed it after your reply. Read the document and answer; any reply after that clears the denial, so say so if you do not approve. In Controlled work the same happens when `intent.md` or `spec.md` changes later. A `plan.md` that changes after its approval keeps it, because build records deviations there.
+- **You want to work without the guard for a while:** type `sdlc guard off` as a whole message. It holds for this session, stops the denials and the end-of-turn reminder, and approves nothing. `sdlc guard on` turns it back on. Claude Code only.
 - **A probe, benchmark, or other throwaway file denied before the plan is approved:** such files are open in two places. One is the system temp folder. The other is any file that Git ignores, so a scratch folder inside the project needs one line in `.gitignore` (for example `.scratch/`). They do not belong under `.sdlc/`.
 - **A `state.md` write denied with "records status: verified only after":** in Standard and Controlled work, the guard lets the agent record `status: verified` only after it invoked the verify skill in the same session, on the files its last review saw. The message names the skill to invoke and the files that changed since the review; if one of those is test output and not code, remove it or let Git ignore it. If you verified the change yourself, edit `state.md` by hand.
 - **Writes denied with "guard failed", or a hook error that says "guard is inactive":** the guard hook itself hit an error. "Guard failed" denies the write because the session uses the plugin and the approvals could not be checked; "guard is inactive" blocks nothing. Both name the cause. Report it in an issue; to continue meanwhile, disable the plugin.

@@ -627,3 +627,40 @@ Accepted (2026-12-11). Planned for 0.13.1, not released. The owner asked in sess
 - A release that ran a subset ships a regression that the full suite would have caught.
 - The case tags name skills. Then the table can name tags in place of judgment.
 
+
+## ADR-016: An approval counts only after the user replied with the document there to read (2026-12-29)
+
+### Status
+
+Accepted (2026-12-29). Released in 0.14.0. The owner approved the merge and the release in session.
+
+### Context
+
+The guard counted every approval entry in `state.md`. A probe of 0.13.2 showed that an agent that writes `plan.md` and its own `plan` approval in one turn can change code, and that an approval recorded before `plan.md` exists also passes. The router forbids both, but only in text. AWS AI-DLC had the same failure and fixed it with a hook that records human turns ([issue 427](https://github.com/awslabs/aidlc-workflows/issues/427)).
+
+### Decision
+
+- The hook records each prompt and each answered question, with a hash of the open changes' `intent.md`, `spec.md`, and `plan.md` at that moment. An approval counts when the user replied while the document had its present text. Status lines, ticked boxes, and line endings do not change the hash.
+- Once it counts, a `plan` approval, and every approval in Standard work, stays valid when the document changes. In Controlled work a later change to `intent.md` or `spec.md` needs a new reply.
+- Turns that Claude Code starts itself are not replies: notices are recognised by their text, scheduled turns by their origin in the transcript.
+- Without any recorded reply the check is off.
+- The user can type `sdlc guard off` and `sdlc guard on`.
+- No skill text changes.
+
+### Consequences
+
+- The check proves presence, not consent. A reply such as "wait" also clears it. The skill text still has to stop an agent from recording an approval that was not given.
+- An approval with a requested change ("yes, but rename x") is denied when the agent edits the document before it records the approval. One more reply clears it.
+- The transcript fields that mark a scheduled turn (`promptSource`, `turnOrigin`, `origin`) are not a documented contract. When they change, a scheduled turn counts as a reply again.
+- Claude Code only. Codex registers no hook.
+
+### Alternatives rejected
+
+- Match words of consent in the reply: it depends on language and phrasing, and denies real approvals.
+- Require a new approval for every plan change: `ai-native-build` records deviations in `plan.md`, so each one would stop the build.
+- Hash the approval into `state.md`: the agent writes that file.
+
+### Revisit when
+
+- A transcript shows an agent recording an approval after a reply that did not give one.
+- Users type `sdlc guard off` to get past a denial that was wrong.

@@ -701,13 +701,146 @@ class EditGuardTest(unittest.TestCase):
             self.assertIn('plan', decide({'tool_name': 'Write', 'tool_input': {'file_path': str(inner / 'app.py'), 'content': 'x'},
                                           'cwd': str(inner), 'transcript_path': path}))
 
+    @contextlib.contextmanager
+    def replied(self, aState, **aDocuments):
+        """A routed session on change x whose log is its own: yields the folder and the calls the tests make."""
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as data, \
+                mock.patch.dict(os.environ, {'CLAUDE_PLUGIN_DATA': data}):
+            os.environ.pop('CLAUDE_PROJECT_DIR', None)
+            state = change(folder, 'x', aState)
+            base = {'cwd': folder, 'session_id': 's', 'transcript_path': transcript(folder, aState=state)}
+
+            class Session:
+                put = staticmethod(lambda aName, aText: (state.parent / aName).write_text(aText, encoding='utf-8'))
+
+                @staticmethod
+                def row(**aRow):
+                    with open(base['transcript_path'], 'a', encoding='utf-8') as handle:
+                        handle.write('\n' + json.dumps(aRow))
+
+                say = staticmethod(lambda aText='ok', aId='p': edit_guard.main_event(
+                    {**base, 'hook_event_name': 'UserPromptSubmit', 'prompt': aText, 'prompt_id': aId}))
+                answer = staticmethod(lambda **aResponse: edit_guard.main_event(
+                    {**base, 'hook_event_name': 'PostToolUse', 'tool_name': 'AskUserQuestion', 'tool_response': aResponse}))
+                write = staticmethod(lambda: decide({**base, 'tool_name': 'Write', 'tool_input': {
+                    'file_path': str(Path(folder) / 'app.py'), 'content': 'x'}}))
+                look = staticmethod(lambda: decide({**base, 'tool_name': 'Bash', 'tool_input': {'command': 'ls'}}))
+            yield Session
+
+    def test_approval_needs_a_reply(self):
+        draft = 'lane: standard\nstatus: draft\n'
+        approved = 'lane: standard\nstatus: planned\n' + APPROVED
+        with self.replied(draft) as session:
+            # No recorded reply at all: this host sends no prompt event, so the approval counts as before.
+            session.put('state.md', approved)
+            self.assertIsNone(session.write())
+        with self.replied(draft) as session:
+            # The agent drafts the plan and approves it itself, in one turn.
+            session.say('Build x')
+            session.put('plan.md', '# Plan')
+            session.put('state.md', approved)
+            self.assertIn('does not count yet', session.write())
+            self.assertIn('plan.md', session.write())
+            # A later reply, with the document there to read, clears it without a rewrite.
+            session.say('looks good')
+            self.assertIsNone(session.write())
+        with self.replied(draft) as session:
+            # The normal order: draft, reply, approval. The agent marks the document accepted; tasks get ticked.
+            session.say('Build x')
+            session.put('plan.md', '# Plan\nStatus: draft\n- [ ] one')
+            session.say('approved')
+            session.put('plan.md', '# Plan\r\nStatus: accepted\r\n- [x] one')
+            session.put('state.md', approved)
+            self.assertIsNone(session.write())
+            # Build records deviations in the plan.
+            session.put('plan.md', '# Plan\n- [x] one\nDeviation: two')
+            self.assertIsNone(session.write())
+            # Withdrawn and recorded again for the changed plan: a new approval, which needs a new reply.
+            session.put('state.md', draft)
+            self.assertIn('records these approvals', session.write())
+            session.put('state.md', approved)
+            self.assertIn('does not count yet', session.write())
+        with self.replied(draft) as session:
+            # The approval comes before the document: the reply was about nothing the user could read.
+            session.say('Build x, I approve the plan')
+            session.put('state.md', approved)
+            self.assertIsNone(session.look())
+            session.put('plan.md', '# Plan')
+            self.assertIn('does not count yet', session.write())
+        with self.replied(draft) as session:
+            # The approved text is not the text the user saw.
+            session.put('plan.md', '# Plan A\nStatus codes stay')
+            session.say('approved')
+            session.put('plan.md', '# Plan A\nStatus codes change')
+            session.put('state.md', approved)
+            self.assertIn('does not count yet', session.write())
+
+    def test_controlled_document_change(self):
+        with self.replied('lane: controlled\n') as session:
+            for name in ('intent.md', 'spec.md', 'plan.md'):
+                session.put(name, name)
+            session.say('all approved')
+            session.put('state.md', 'lane: controlled\n' + APPROVED)
+            self.assertIsNone(session.write())
+            session.put('plan.md', 'deviation')
+            self.assertIsNone(session.write())
+            session.put('spec.md', 'another design')
+            self.assertIn('The design approval', session.write())
+            session.say('fine')
+            self.assertIsNone(session.write())
+
+    def test_who_replied(self):
+        approved = 'lane: standard\n' + APPROVED
+        with self.replied(approved) as session:
+            session.say('Build x', 'p1')
+            session.put('plan.md', '# Plan')
+            # Turns that Claude Code starts itself are not the user.
+            session.say('<task-notification>done</task-notification>', 'p2')
+            for number, mark in enumerate(({'promptSource': 'system'}, {'turnOrigin': 'scheduled'}, {'origin': {'kind': 'task-notification'}})):
+                session.say('continue', f'q{number}')
+                session.row(type='user', promptId=f'q{number}', message={'content': 'continue'}, **mark)
+            session.answer(answers={})
+            session.answer(answers={'Go?': 'Yes'}, afkTimeoutMs=60000)
+            self.assertIn('does not count yet', session.write())
+            # An answered question box is.
+            session.answer(answers={'Go?': 'Yes'})
+            self.assertIsNone(session.write())
+
+    def test_guard_switch(self):
+        with self.replied('lane: standard\nstatus: building\n') as session:
+            session.say('please turn sdlc guard off')
+            self.assertIsNotNone(session.write())
+            # A wake-up that the agent scheduled cannot switch the guard off.
+            session.say('sdlc guard off', 'q')
+            session.row(type='user', promptId='q', turnOrigin='scheduled', message={'content': 'sdlc guard off'})
+            self.assertIsNotNone(session.write())
+            self.assertIn('approves no artifact', session.say('SDLC guard off.')['hookSpecificOutput']['additionalContext'])
+            self.assertIsNone(session.write())
+            session.say('sdlc guard on')
+            self.assertIn('plan', session.write())
+
+    def test_reply_in_a_worktree(self):
+        # The active change can sit outside the project roots; its documents are recorded with a reply too.
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as tree, tempfile.TemporaryDirectory() as data, \
+                mock.patch.dict(os.environ, {'CLAUDE_PLUGIN_DATA': data}):
+            os.environ.pop('CLAUDE_PROJECT_DIR', None)
+            state = change(tree, 'x', 'lane: standard\n' + APPROVED)
+            base = {'cwd': folder, 'session_id': 's', 'transcript_path': transcript(folder, aState=state)}
+            write = {**base, 'tool_name': 'Write', 'tool_input': {'file_path': str(Path(folder) / 'a.py'), 'content': 'x'}}
+            say = {**base, 'hook_event_name': 'UserPromptSubmit', 'prompt': 'ok', 'prompt_id': 'p'}
+            edit_guard.main_event(say)
+            (state.parent / 'plan.md').write_text('# Plan', encoding='utf-8')
+            self.assertIn('does not count yet', decide(write))
+            edit_guard.main_event(say)
+            self.assertIsNone(decide(write))
+
     def test_hook_registration(self):
         # The hook handles exactly the events it is registered for, each with a time limit: without one a slow
         # hook holds the tool call for the host default of ten minutes.
         root = Path(__file__).resolve().parents[1]
         registered = json.loads((root / '.claude-plugin' / 'hooks.json').read_text(encoding='utf-8'))['hooks']
-        self.assertEqual(set(registered), {'PreToolUse', 'PostToolUse', 'UserPromptExpansion', 'Stop'})
-        self.assertEqual(registered['PostToolUse'][0]['matcher'], 'Skill')
+        self.assertEqual(set(registered), {'PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'UserPromptExpansion', 'Stop'})
+        self.assertEqual(registered['PostToolUse'][0]['matcher'], 'Skill|AskUserQuestion')
         for event, entries in registered.items():
             for handler in (h for e in entries for h in e['hooks']):
                 self.assertEqual(handler['command'], 'python "${CLAUDE_PLUGIN_ROOT}/hooks/edit_guard.py"', event)

@@ -1,5 +1,6 @@
-"""Claude Code hook for ai-native-sdlc sessions: block file writes until the lane allows them, and record the
-plugin's skill calls so that status: verified follows a review and a verify of the same code (stdlib only)."""
+"""Claude Code hook for ai-native-sdlc sessions: block file writes until the lane allows them, count an approval only
+after the user could read the approved document and replied, and record the plugin's skill calls so that
+status: verified follows a review and a verify of the same code (stdlib only)."""
 
 import hashlib
 import json
@@ -77,6 +78,16 @@ STATE = r'\.sdlc[\\/]+changes[\\/]+[\w.-]+[\\/]+state\.md'
 STATE_FILE = re.compile(STATE + '$')
 STATE_TOKEN = re.compile(r'[^\s"\'`;&|<>]{0,512}' + STATE + r'(?![\w.])')
 GATES = {'standard': ('plan',), 'controlled': ('intent', 'design', 'plan')}
+# The document each approval covers.
+DOCUMENTS = {'intent': 'intent.md', 'design': 'spec.md', 'plan': 'plan.md'}
+# Bookkeeping that an agent updates when it records an approval; it does not change what was approved.
+BOOKKEEPING = re.compile(r'^#+[ \t]*status[ \t]*\n+[^\n]*$|'
+                         r'^[ \t>*_|-]*(?:status|approval|approved(?: by| at)?|accepted|(?:last )?updated)[*_ \t]*[:|][^\n]*$', re.I | re.M)
+# The user's switch, typed as a whole message. An agent cannot send one.
+SWITCH = re.compile(r'\s*sdlc guard (on|off)[.!]?\s*', re.I)
+# Prompts that Claude Code sends itself: a background task's notice, a message from another agent or session, a restart.
+HOST_PROMPT = re.compile(r'\s*(?:<(?:task-notification|agent-message|cross-session-message|side-sessions-event|ci-monitor-event)\b'
+                         r'|The app was quit while you were working\.)')
 # Folders that hold no project code, for a project that Git does not track.
 NOT_CODE = {'.git', '.sdlc', 'node_modules', '__pycache__', '.venv', 'venv', '.pytest_cache', '.mypy_cache', 'dist', 'build', 'target'}
 CLAIM = re.compile(r'status:\s*["\']?verified\b', re.I)
@@ -446,6 +457,116 @@ def note(aEvent):
         record(aEvent, skill=name.removeprefix('ai-native-sdlc:'), tree=fingerprint(projectRoot(aEvent)))
 
 
+def changeFolders(aEvent, aPath=None):
+    """The open changes under the project roots, and next to aPath, the active state.md (in a worktree, for example)."""
+    parents = [r / '.sdlc' / 'changes' for r in projectRoots(aEvent)] + ([aPath.parent.parent] if aPath else [])
+    return [d for p in dict.fromkeys(parents) if p.is_dir() for d in sorted(p.iterdir()) if d.is_dir()]
+
+
+def documentHash(aFolder, aGate):
+    """The text the approval covers, without bookkeeping lines; '' when the change keeps that document elsewhere."""
+    text = readState(aFolder / DOCUMENTS[aGate]).replace('\r\n', '\n')
+    text = re.sub(r'\[[xX]\]', '[ ]', BOOKKEEPING.sub('', text))
+    return hashlib.sha256(' '.join(text.split()).encode('utf-8')).hexdigest()[:16] if text.strip() else ''
+
+
+def noteHuman(aEvent):
+    """Record that the user replied, with the documents that were on disk to read at that moment."""
+    prompt = str(aEvent.get('prompt') or '')
+    if aEvent.get('hook_event_name') == 'PostToolUse':
+        response = aEvent.get('tool_response')
+        # A question box that ran out has no answers, or says how long it waited.
+        if not isinstance(response, dict) or not response.get('answers') or 'afkTimeoutMs' in response:
+            return None
+    elif HOST_PROMPT.match(prompt):
+        return None
+    try:
+        active = readSession(aEvent)[2]
+    except OSError:
+        active = None
+    seen = {}
+    for folder in changeFolders(aEvent, active):
+        for gate in DOCUMENTS:
+            seen.setdefault(folder.name, {}).setdefault(gate, []).append(documentHash(folder, gate))
+    switch = SWITCH.fullmatch(prompt)
+    entry = {'human': seen, 'prompt': aEvent.get('prompt_id') if prompt else None}
+    if not switch:
+        return record(aEvent, **entry)
+    record(aEvent, **entry, guard=switch.group(1).lower())
+    said = f'The ai-native-sdlc guard is {switch.group(1).lower()} for this session.'
+    return {'systemMessage': said, 'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': (
+        f'{said} The user typed this switch. It approves no artifact and changes no lane or gate.')}}
+
+
+def humanReplies(aEvent, aRecords):
+    """The replies in aRecords, without the turns that Claude Code started itself (a scheduled wake-up, for example).
+    The prompt event looks the same for those turns; only the transcript, written after it, names who started one."""
+    replies, started = [r for r in aRecords or [] if 'human' in r], set()
+    try:
+        with open(aEvent.get('transcript_path') or '', encoding='utf-8', errors='replace') as transcript:
+            for line in transcript if any(r.get('prompt') for r in replies) else ():
+                if '"promptId"' not in line or not re.search(r'"(?:system|scheduled|task_notification|task-notification)"', line):
+                    continue
+                try:
+                    row = json.loads(line)
+                    origin = row.get('origin')
+                except (ValueError, AttributeError):
+                    continue
+                if row.get('type') == 'user' and (
+                        row.get('promptSource') == 'system' or row.get('turnOrigin') in ('scheduled', 'task_notification')
+                        or isinstance(origin, dict) and origin.get('kind') == 'task-notification'):
+                    started.add(row['promptId'])
+    except OSError:
+        pass
+    return [r for r in replies if r.get('prompt') not in started]
+
+
+def wasSeen(aReplies, aFolder, aGate):
+    """Whether the user replied while the document read as it does now. Without a document: while the change existed."""
+    now = documentHash(aFolder, aGate)
+    shown = [r['human'][aFolder.name][aGate] for r in aReplies if aFolder.name in r['human']]
+    return any(now in hashes for hashes in shown) if now else bool(shown)
+
+
+def settleApprovals(aEvent, aPath=None):
+    """Keep each approval that covers a document the user had seen when the approval appeared. Return the records."""
+    records, replies = readLog(aEvent), None
+    # Without a recorded reply this host sends no prompt event, or the plugin was updated mid-session: check nothing.
+    if not records or not any('human' in r for r in records):
+        return []
+    counted = {(r['change'], r['gate']): r['counts'] for r in records if 'counts' in r}
+    for folder in changeFolders(aEvent, aPath):
+        approved = approvedGates(readState(folder / 'state.md'))
+        for gate in DOCUMENTS:
+            if (gate in approved) == counted.get((str(folder), gate), False):
+                continue
+            replies = humanReplies(aEvent, records) if replies is None else replies
+            # An approval without its document is not kept: one written later still has to be seen.
+            if gate not in approved or documentHash(folder, gate) and wasSeen(replies, folder, gate):
+                record(aEvent, change=str(folder), gate=gate, counts=gate in approved)
+    return readLog(aEvent) or []
+
+
+def unseenApprovals(aEvent, aPath, aLane):
+    """The lane's gates whose recorded approval does not count: no reply from the user came after the document."""
+    records, folder = settleApprovals(aEvent, aPath), aPath.parent
+    if not records:
+        return []
+    kept = {r['gate']: r['counts'] for r in records if r.get('change') == str(folder)}
+    replies = humanReplies(aEvent, records)
+    # Build writes deviations into plan.md, so a plan that changes after its approval keeps it. A Controlled intent or
+    # specification that changes is a new decision.
+    return [g for g in GATES[aLane] if not (kept.get(g) and (aLane != 'controlled' or g == 'plan'))
+            and not wasSeen(replies, folder, g)]
+
+
+def guardOff(aEvent):
+    """Whether the user's last switch in this session turned the guard off."""
+    records = readLog(aEvent) or []
+    switches = [r['guard'] for r in humanReplies(aEvent, records) if 'guard' in r] if any('guard' in r for r in records) else []
+    return switches[-1:] == ['off']
+
+
 def verifyGap(aRecords, aChanges, aTree):
     """Return the skill this session must still invoke before it records status: verified, or ''."""
     if aRecords is None:
@@ -600,6 +721,9 @@ def settle(aEvent):
 def decide(aEvent, aAttempt=0):
     tool, args = aEvent.get('tool_name'), aEvent.get('tool_input') or {}
     settle(aEvent)
+    if guardOff(aEvent):
+        return None
+    settleApprovals(aEvent)
     detected, claim = '', claimsVerified(tool, args, projectRoots(aEvent))
     if tool in EDIT_TOOLS:
         target = str(args.get('file_path') or args.get('notebook_path') or '')
@@ -648,6 +772,12 @@ def decide(aEvent, aAttempt=0):
     lane = max(lanes, key=LANES.index)
     missing = [] if lifecycle else [g for g in GATES.get(lane, ()) if g not in approvedGates(state)]
     if not missing:
+        unseen = unseenApprovals(aEvent, path, lane) if lane in GATES and not lifecycle else []
+        if unseen:
+            return (f'The {", ".join(unseen)} approval in .sdlc/changes/{path.parent.name}/state.md does not count yet: the user '
+                    f'has not replied since {", ".join(DOCUMENTS[g] for g in unseen)} got its current text. Remove an approval '
+                    'the user did not give, show the user the document, ask for the approval, and end the turn. If the user '
+                    'did approve this text, ask them to confirm, or to type "sdlc guard off".' + detected)
         if not claim or lane not in GATES:
             return None
         if gap:
@@ -672,7 +802,7 @@ def decideStop(aEvent):
     # One nudge per stop: a second stop after a block is allowed, so the agent can hand back to the human.
     # A turn that ends while background tasks run is paused, not finished.
     # shortcut: a long-running background shell (a dev server) also counts and suppresses the nudge; filter by type if logs show it.
-    if aEvent.get('stop_hook_active') or aEvent.get('background_tasks'):
+    if aEvent.get('stop_hook_active') or aEvent.get('background_tasks') or guardOff(aEvent):
         return None
     try:
         routed, _, path = readSession(aEvent)
@@ -692,6 +822,8 @@ def decideStop(aEvent):
 def main_event(aEvent):
     """Handle one hook event and return what to print, or None."""
     kind = aEvent.get('hook_event_name')
+    if kind == 'UserPromptSubmit' or kind == 'PostToolUse' and aEvent.get('tool_name') == 'AskUserQuestion':
+        return noteHuman(aEvent)
     if kind in ('PostToolUse', 'UserPromptExpansion'):
         return note(aEvent)
     if kind == 'Stop':
