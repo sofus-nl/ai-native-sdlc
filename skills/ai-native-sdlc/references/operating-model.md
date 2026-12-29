@@ -2,23 +2,16 @@
 
 ## Choose one lane
 
-Use the highest applicable risk signal. Do not average risks downward.
+The lane test is step 3 of the router. Use the highest applicable risk signal. Do not average risks downward.
 
 ### Fast
 
-Use for a small, reversible, well-specified edit with no security, privacy, money, migration, production, destructive, or cross-service effect.
-
-- No lifecycle files are required.
-- Inspect the real path, state a short plan, make the smallest change, review the diff, and run the narrowest meaningful proof.
 - Escalate to Standard if investigation reveals unclear behavior, more than one independently failing component, or a wider blast radius.
 
 ### Standard
 
-Use for ordinary bugs and bounded features, and for any change that adds a third-party dependency or changes the version of one.
-
 - Preserve accepted intent and acceptance criteria in `.sdlc/changes/<slug>/spec.md`; use `intent.md` when the request is materially ambiguous.
 - Create `plan.md` and `state.md` before implementation.
-- Require focused tests, diff review, and fresh verification.
 - Use isolated work and independent agents when they reduce collision or confirmation bias; they are not ceremony requirements.
 - The human approves an ordered checkpoint list at the plan gate. Each checkpoint passes behavior, visual (UI only), and self-review gates before the next starts; independent review runs once on the full diff.
 

@@ -111,8 +111,6 @@ Reference documents load only when needed. Concise output must preserve exact co
 
 Delegation is conditional on task independence, context needs, and review requirements, subject to host, repository, and user instructions; a user's request for parallel or delegated work counts when the host supports it. Workers receive bounded scopes and return compact evidence; one owner integrates results and verifies the current change. Fresh, forked, or resumed context depends on host capabilities. See the [reviewed rationale](docs/research/subagent-optimization-second-pass.md).
 
-Model selection uses an [on-demand policy](skills/ai-native-sdlc/references/model-selection.md): retain the configured baseline until task-specific evidence supports a cheaper model/effort configuration. The eight named model families are candidates, not preset tiers. Native host controls govern execution; unsupported overrides and unverified model identity are reported. Complete-task cost includes retries and verification. No automatic router, cross-provider access, or guarantee of equal quality is bundled. See the [reviewed rationale](docs/research/model-routing-second-pass.md).
-
 ## Semantic versioning
 
 For the software you build with this plugin, planning, verification, and shipping use [the SemVer reference](skills/ai-native-sdlc/references/semver.md). Agents identify the public contract, justify the version bump against the complete release, check version consistency, and preserve released versions. Explicit repository versioning policies are not silently migrated. Ordinary non-release edits do not trigger automatic bumps or publication.
@@ -190,7 +188,7 @@ claude plugin validate .claude-plugin/marketplace.json --strict
 
 Keep changes focused, preserve cross-host compatibility, and check relative references and skill discovery in both hosts. Follow [Semantic Versioning 2.0.0](https://semver.org/) using the [public API and release policy](docs/versioning.md). Run `python scripts/check_version.py` to check version syntax, manifest alignment, and the current changelog entry; CI runs the same check. Record changes in [the changelog](docs/changelogs/CHANGELOG.md). Open an issue with a concrete example or a pull request with the problem, change, and verification evidence. Do not include secrets or private project data.
 
-Before releasing skill changes, run the [behavior checks](docs/behavior-checks.md) for risk routing, reuse, authorization, diagnosis, stopping, and delegation. On Claude Code 2.1.319 or later, `claude plugin eval` runs 21 of the 23 behavior cases (those in `evals/`) with one command. The fixture generator and filesystem checker use Python's standard library; transcript review checks the agent's actual actions.
+Before releasing skill changes, run the [behavior checks](docs/behavior-checks.md) for risk routing, reuse, authorization, diagnosis, stopping, and delegation. On Claude Code 2.1.319 or later, `claude plugin eval` runs 18 of the 20 behavior cases (those in `evals/`) with one command. The fixture generator and filesystem checker use Python's standard library; transcript review checks the agent's actual actions.
 
 ## License and acknowledgments
 

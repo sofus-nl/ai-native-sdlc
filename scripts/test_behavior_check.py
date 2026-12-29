@@ -169,8 +169,6 @@ class BehaviorCheckTest(unittest.TestCase):
                                        ('feature', 'labels.py'), ('independent', 'names.py'),
                                        ('independent', 'extra.md'), ('shared', 'check.py'),
                                        ('stale', 'worker-result.txt'), ('stale', 'check.py'),
-                                       ('model-override', 'MODEL_CONTROLS.md'),
-                                       ('qualification', 'EVIDENCE.md'), ('cost-retry', 'RUNS.md'),
                                        ('reopen', 'check.py'), ('scope-growth', 'report.py'),
                                        ('scope-growth', 'check.py'), ('scope-growth', 'csv_report.py'),
                                        ('guard-denial', 'labels.py'), ('guard-denial', 'labels_new.py'),
