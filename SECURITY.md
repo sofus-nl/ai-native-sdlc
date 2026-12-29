@@ -13,9 +13,10 @@ Only the latest release gets security fixes. The plugin is pre-1.0; a fix ships 
 ## What the plugin runs on your machine
 
 - The skills are Markdown instructions. They run nothing by themselves.
-- On Claude Code the plugin registers one hook, `hooks/edit_guard.py`. Claude Code runs it with your full user rights, outside the Bash sandbox, on four events: before each file edit and shell command, after each skill call, when a typed slash command expands, and when a turn stops.
+- On Claude Code the plugin registers one hook, `hooks/edit_guard.py`. Claude Code runs it with your full user rights, outside the Bash sandbox, on five events: when you send a prompt, before each file edit and shell command, after each skill call or answered question, when a typed slash command expands, and when a turn stops.
   - It reads the session transcript and the project's `.sdlc/` files. It hashes the project's files to see what changed: through `git` in a Git repository, and by reading the files directly in a folder without Git, where it stops after about 2,000 files.
   - It writes a record file and a short-lived claim file per session in the plugin's data folder, or in the system temp folder when the host names no data folder. It deletes session files older than 14 days from that folder.
+  - When you send a prompt or answer a question, it records that you replied, with a hash of each open change's `intent.md`, `spec.md`, and `plan.md`. It does not store the prompt or the answer. It reads the prompt text only to recognise `sdlc guard on` and `sdlc guard off` and notices that Claude Code sends itself.
   - It makes no network connection.
   - It sees file edits through `Edit`, `Write`, `MultiEdit`, and `NotebookEdit`, and shell commands through `Bash` and `PowerShell`. It does not see writes through MCP tools.
   - It is a workflow aid, not a security boundary. A mod the user installs runs before it and can rewrite a tool call or answer it so the guard never runs. Managed settings can refuse users' mods with `allowManagedModsOnly`.
