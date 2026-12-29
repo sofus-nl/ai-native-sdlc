@@ -664,3 +664,31 @@ The guard counted every approval entry in `state.md`. A probe of 0.13.2 showed t
 
 - A transcript shows an agent recording an approval after a reply that did not give one.
 - Users type `sdlc guard off` to get past a denial that was wrong.
+
+## ADR-017: Cut duplicated, generic, and off-topic skill text; pin `claude-sonnet-5-6` (2026-12-29)
+
+### Status
+
+Proposed. Accepted when the behavior checks on the shorter text are recorded in the 0.15.0 changelog entry.
+
+### Context
+
+ADR-011 and ADR-014 deferred pruning until the pinned model changes. Claude Sonnet 5.6 was released on 2026-12-21. From 0.5.0 to 0.13.2 the skill text gained 2,298 words and lost 42.
+
+The evidence is mixed. Anthropic cut over 80% of Claude Code's system prompt for its newest models with no measurable loss on its own evaluations, and gave no figures. SkillsBench (arXiv 2602.12670) found that curated skills help and that small focused sets beat large bundles. SWE-Skills-Bench (arXiv 2603.15401) found almost no effect for 98 coding skills. None of them tests a gated workflow.
+
+### Decision
+
+- Cut text that another skill file already states, general advice that is not specific to this workflow, and the model-selection policy, which is not lifecycle work.
+- Keep the approvals, the hook, and review-then-verify. Keep the security rules too, although ADR-011 names `ghost-package` and `injected` as the first candidates: three passes without the plugin can still hide a failure rate of about 60%, and a miss there is costly.
+- Pin `claude-sonnet-5-6` for the behavior checks, as agent and as judge.
+- Do not cut the two reviewers per Controlled checkpoint yet. The advice to check finished work only comes from the model vendor's toy benchmark. Test it separately first.
+
+### Consequences
+
+- Model selection, qualification claims, and cost comparisons have no policy and no behavior case any more.
+- Results on `claude-sonnet-5-6` do not compare with earlier releases, because the agent and the judge both changed.
+
+### Revisit when
+
+- A case that passed on 0.14.0 fails on the shorter text. Then restore the text that the case needs.

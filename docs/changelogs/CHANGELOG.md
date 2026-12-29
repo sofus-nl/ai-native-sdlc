@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.15.0 - Unreleased
+
+- Verification: pending. The behavior suite has not run on this version.
+- Skills, removed: text only; no approval, gate, hook, or security rule changes. The skill files go from 9,908 to 8,646 words.
+  - Router: the pointer to `model-selection.md`, and model-selection reviews in the skill description.
+  - `operating-model.md`: the Fast and Standard definitions and the Fast steps, which repeat steps 3 and 6 of the router.
+  - `economy.md`: the numbered solution ladder, which repeats step 4 of the router; the context budget; the output budget, except the wording rules of ADR-004.
+  - `semver.md`: the restatement of the SemVer specification. The rules of this workflow stay.
+  - `model-selection.md`: the whole file. `economy.md` keeps one sentence on model requirements and substitutes. The last version is in 0.14.0.
+- Migration: the plugin no longer gives a policy for model selection, model qualification claims, or model cost comparisons.
+- Behavior checks, removed: `model-override`, `qualification`, and `cost-retry`, which test the removed file. `claude plugin eval` now runs 18 of the 20 cases.
+- Behavior checks, changed: the pinned model is `claude-sonnet-5-6`.
+- Docs, added: ADR-017.
+
 ## 0.14.0 - 2026-12-29
 
 - Verification: `scripts/test_edit_guard.py` (42 tests), `scripts/test_skills.py` (12), `scripts/test_behavior_check.py` (8), and `python scripts/check_version.py` with `--self-test` pass on Linux. The behavior suite did not run, by the release rule of ADR-015 for a hook change. Session for the changed rule: Claude Code 2.1.358 on Linux, `--plugin-dir`, four turns in one resumed session, with the model's replies scripted by a local stand-in for the API, because the container had no signed-in account. The host, its hook events, and its transcript were real; no model judged anything. A self-approved plan was denied, the same write passed after the next reply, a replaced plan with a new self-approval was denied, and `sdlc guard off` lifted the denial. Not tried on a live host: an answered question box, and a scheduled turn (both are unit-tested). Windows and Codex were not run.
